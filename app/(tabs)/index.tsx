@@ -87,7 +87,7 @@ export default function App() {
     useEffect(() => {
         const loadMarkers = async () => {
             const radiusInMeters = 5000; // 5km radius
-            let nearbyPosts: PostData[] = [];
+            let nearbyPosts: PostData[];
             if(location) {
                 nearbyPosts = await fetchNearbyPosts([location.latitude, location.longitude], radiusInMeters);
             }else{
