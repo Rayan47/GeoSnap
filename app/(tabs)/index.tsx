@@ -1,98 +1,222 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import React, { useState, useEffect, useRef } from 'react'; // Added useRef
+import { StyleSheet, View, TouchableOpacity, Text, Image } from 'react-native';
+import MapView, { Marker, Callout } from 'react-native-maps';
+import * as Location from 'expo-location';
+import { LocationObjectCoords } from 'expo-location';
+import { Ionicons } from '@expo/vector-icons'; // Built-in with Expo
+import * as Haptics from 'expo-haptics';
+import {savePost, PostData} from "@/app/savePost";
+import {fetchNearbyPosts} from "@/app/fetchNearbyPosts";
+import {uploadImageAndGetUrl} from "@/app/storageService";
+import * as ImagePicker from 'expo-image-picker';
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+export default function App() {
+    const [location, setLocation] = useState<LocationObjectCoords | null>(null);
+    const [posts, setPosts] = useState<PostData[]>([]);
+    // 1. Create a reference to the MapView component
+    const mapRef = useRef<MapView>(null);
+    const recenter = () => {
 
-export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+        if (location) {
+            mapRef.current?.animateToRegion({
+                latitude: location.latitude,
+                longitude: location.longitude,
+                latitudeDelta: 0.01,
+                longitudeDelta: 0.01,
+            }, 1000);
+        }
+    };
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
-  );
+    const handlePostPhoto = async () => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
+
+        if (!permissionResult.granted) {
+            alert("You refused to allow this app to access your camera!");
+            return;
+        }
+
+        // 2. Launch Camera
+        const result = await ImagePicker.launchCameraAsync({
+            allowsEditing: true,
+            aspect: [4, 3],
+            quality: 0.5, // Keep file size small for Alpha
+        });
+
+        if (!result.canceled && location) {
+            try {
+                const localUri = result.assets[0].uri;
+
+                // 3. Upload to Firebase Storage
+                const firebaseUrl = await uploadImageAndGetUrl(localUri);
+
+                // 4. Save metadata + geohash to Firestore
+                await savePost({
+                    imageUrl: firebaseUrl,
+                    lat: location.latitude,
+                    lng: location.longitude,
+                });
+
+                alert("Photo geolocked successfully!");
+            } catch (error) {
+                console.error(error);
+                alert("Upload failed.");
+            }
+        }
+        recenter();
+    };
+    useEffect(() => {
+        (async () => {
+            const { status } = await Location.requestForegroundPermissionsAsync();
+            if (status !== 'granted') return;
+
+            const userLocation = await Location.getCurrentPositionAsync({});
+            const { latitude, longitude } = userLocation.coords;
+
+            setLocation(userLocation.coords);
+
+            // 2. Animate to the user's location once coordinates are fetched
+            mapRef.current?.animateToRegion({
+                latitude,
+                longitude,
+                latitudeDelta: 0.01, // Smaller number = higher zoom
+                longitudeDelta: 0.01,
+            }, 1000); // 1000ms duration for the animation
+        })();
+    }, []);
+    useEffect(() => {
+        const loadMarkers = async () => {
+            const radiusInMeters = 5000; // 5km radius
+            let nearbyPosts: PostData[] = [];
+            if(location) {
+                nearbyPosts = await fetchNearbyPosts([location.latitude, location.longitude], radiusInMeters);
+            }else{
+                nearbyPosts = await fetchNearbyPosts([0, 0], radiusInMeters);
+            }
+            setPosts(nearbyPosts as PostData[]);
+        };
+
+        loadMarkers();
+    }, [location]);
+
+    return (
+        <View style={styles.container}>
+            <MapView
+                ref={mapRef} // 3. Attach the reference here
+                style={styles.map}
+                initialRegion={{
+                    latitude: 37.78825,
+                    longitude: -122.4324,
+                    latitudeDelta: 0.0922,
+                    longitudeDelta: 0.0421,
+                }}
+            >
+                {location && (
+                    <Marker
+                        coordinate={{
+                            latitude: location.latitude,
+                            longitude: location.longitude,
+                        }}
+                        title="You are here"
+                    />
+                )}
+                {posts.map((post) => (
+                    <Marker
+                        key={post.imageUrl}
+                        coordinate={{
+                            latitude: post.lat,
+                            longitude: post.lng,
+                        }}
+                    >
+                        {/* 4. Use a Callout to show the image when a marker is tapped */}
+                        <Callout>
+                            <View style={styles.calloutContainer}>
+                                <Image
+                                    source={{ uri: post.imageUrl }}
+                                    style={styles.markerImage}
+                                    resizeMode="cover"
+                                />
+                            </View>
+                        </Callout>
+                    </Marker>
+                ))}
+
+            </MapView>
+            <View style={styles.buttonContainer}>
+                {/* Recenter Button */}
+                <TouchableOpacity style={styles.iconButton} onPress={recenter}>
+                    <Ionicons name="locate" size={24} color="black" />
+                    <Text style={styles.RecenterButton}>Recenter</Text>
+                </TouchableOpacity>
+
+                {/* Post Photo Button */}
+                <TouchableOpacity style={styles.postButton} onPress={handlePostPhoto}>
+                    <Ionicons name="camera" size={28} color="white" />
+                    <Text style={styles.postText}>Post Photo</Text>
+                </TouchableOpacity>
+            </View>
+        </View>
+    );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
-  },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
-  },
+    container: { flex: 1 },
+    map: { width: '100%', height: '100%' },
+    markerImage: {
+        width: '100%',
+        height: '100%',
+    },
+
+    // 1. Position the container at the bottom
+    buttonContainer: {
+        position: 'absolute',
+        bottom: 40, // Space from bottom of screen
+        left: 20,
+        right: 20,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+    },
+
+    // 2. Circular button for recentering
+    iconButton: {
+        backgroundColor: 'white',
+        padding: 12,
+        flexDirection: 'row',
+        alignItems: 'center',
+        borderRadius: 30,
+        elevation: 5, // Shadow for Android
+        shadowColor: '#000', // Shadow for iOS
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.25,
+    },
+
+    // 3. Main action button (Call to Action)
+    postButton: {
+        backgroundColor: 'black', // iOS Blue
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: 12,
+        paddingHorizontal: 25,
+        borderRadius: 30,
+        elevation: 5,
+    },
+    postText: {
+        color: 'white',
+        fontWeight: 'bold',
+        marginLeft: 8,
+        fontSize: 16,
+    },
+    RecenterButton: {
+        color: 'black',
+        fontWeight: 'bold',
+        marginLeft: 8,
+        fontSize: 16,
+    },
+    calloutContainer: {
+        width: 150,
+        height: 100,
+        borderRadius: 10,
+        overflow: 'hidden',
+    },
 });
