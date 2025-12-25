@@ -6,7 +6,6 @@ export interface PostData {
     imageUrl: string;
     lat: number;
     lng: number;
-
 }
 
 export const savePost = async (data: PostData) => {
@@ -23,7 +22,9 @@ export const savePost = async (data: PostData) => {
     };
 
     // 3. Save using standard Firestore SDK
+
     try {
+        console.log(postDoc);
         const docRef = await addDoc(collection(db, 'posts'), postDoc);
         console.log("Post saved with ID: ", docRef.id);
     } catch (e) {

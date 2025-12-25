@@ -1,3 +1,7 @@
+import Uuid from "expo-modules-core/src/uuid";
+
+{/*
+
 import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 
 const storage = getStorage();
@@ -15,3 +19,10 @@ export const uploadImageAndGetUrl = async (uri: string): Promise<string> => {
     await uploadBytes(storageRef, blob);
     return await getDownloadURL(storageRef);
 };
+
+ */}
+
+export const uploadImageAndGetUrl = async (uri: string): Promise<string> => {
+    return Uuid.v4();
+}
+

@@ -9,12 +9,15 @@ import {savePost, PostData} from "@/app/savePost";
 import {fetchNearbyPosts} from "@/app/fetchNearbyPosts";
 import {uploadImageAndGetUrl} from "@/app/storageService";
 import * as ImagePicker from 'expo-image-picker';
+import { WebView } from 'react-native-webview';
 
 export default function App() {
     const [location, setLocation] = useState<LocationObjectCoords | null>(null);
     const [posts, setPosts] = useState<PostData[]>([]);
     // 1. Create a reference to the MapView component
     const mapRef = useRef<MapView>(null);
+    const [selectedPost, setSelectedPost] = useState<PostData | null>(null);
+
     const recenter = () => {
 
         if (location) {
@@ -93,6 +96,7 @@ export default function App() {
             }else{
                 nearbyPosts = await fetchNearbyPosts([0, 0], radiusInMeters);
             }
+            console.log(nearbyPosts);
             setPosts(nearbyPosts as PostData[]);
         };
 
@@ -123,25 +127,39 @@ export default function App() {
                 {posts.map((post) => (
                     <Marker
                         key={post.imageUrl}
-                        coordinate={{
-                            latitude: post.lat,
-                            longitude: post.lng,
-                        }}
+                        coordinate={{ latitude: post.lat, longitude: post.lng }}
+                        onPress={() => setSelectedPost(post)} // This replaces the Callout
                     >
-                        {/* 4. Use a Callout to show the image when a marker is tapped */}
-                        <Callout>
-                            <View style={styles.calloutContainer}>
-                                <Image
-                                    source={{ uri: post.imageUrl }}
-                                    style={styles.markerImage}
-                                    resizeMode="cover"
-                                />
-                            </View>
-                        </Callout>
+                        <View style={styles.customMarker}>
+                            <View style={styles.markerDot} />
+                        </View>
                     </Marker>
                 ))}
 
             </MapView>
+            {selectedPost && (
+                <View style={styles.previewCardContainer}>
+                    <View style={styles.previewCard}>
+                        <Image
+                            source={require('@/assets/images/Mario.png')}
+                            style={styles.previewImage}
+                            resizeMode="cover"
+                        />
+                        <View style={styles.previewDetails}>
+                            <Text style={styles.previewTitle}>Geolocked Photo</Text>
+                            <Text style={styles.previewMeta}>
+                                {selectedPost.lat.toFixed(4)}, {selectedPost.lng.toFixed(4)}
+                            </Text>
+                        </View>
+                        <TouchableOpacity
+                            style={styles.closeButton}
+                            onPress={() => setSelectedPost(null)}
+                        >
+                            <Ionicons name="close" size={20} color="white" />
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            )}
             <View style={styles.buttonContainer}>
                 {/* Recenter Button */}
                 <TouchableOpacity style={styles.iconButton} onPress={recenter}>
@@ -160,46 +178,105 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1 },
+    container: { flex: 1, backgroundColor: '#f0f0f0' },
     map: { width: '100%', height: '100%' },
-    markerImage: {
-        width: '100%',
-        height: '100%',
+
+    // --- Custom Marker Style ---
+    customMarker: {
+        height: 20,
+        width: 20,
+        backgroundColor: 'rgba(0, 0, 0, 0.2)',
+        borderRadius: 10,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    markerDot: {
+        height: 12,
+        width: 12,
+        backgroundColor: 'black',
+        borderRadius: 6,
+        borderWidth: 2,
+        borderColor: 'white',
     },
 
-    // 1. Position the container at the bottom
+    // --- Preview Card Styles ---
+    previewCardContainer: {
+        position: 'absolute',
+        top: 60, // Shows at the top to stay clear of your bottom buttons
+        left: 20,
+        right: 20,
+        zIndex: 10,
+    },
+    previewCard: {
+        backgroundColor: 'gray',
+        borderRadius: 10,
+        flexDirection: 'row',
+        padding: 10,
+        alignItems: 'center',
+        // Shadow for iOS
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.15,
+        shadowRadius: 10,
+        // Elevation for Android
+        elevation: 10,
+    },
+    previewImage: {
+        width: 70,
+        height: 70,
+        borderRadius: 12,
+        backgroundColor: '#eee',
+    },
+    previewDetails: {
+        marginLeft: 15,
+        flex: 1,
+    },
+    previewTitle: {
+        fontSize: 16,
+        fontWeight: '700',
+        color: '#1a1a1a',
+    },
+    previewMeta: {
+        fontSize: 12,
+        color: '#666',
+        marginTop: 4,
+    },
+    closeButton: {
+        backgroundColor: '#000',
+        borderRadius: 15,
+        padding: 4,
+        marginLeft: 10,
+    },
+
+    // --- Bottom Buttons (Updated) ---
     buttonContainer: {
         position: 'absolute',
-        bottom: 40, // Space from bottom of screen
+        bottom: 40,
         left: 20,
         right: 20,
         flexDirection: 'row',
         justifyContent: 'space-between',
-        alignItems: 'center',
     },
-
-    // 2. Circular button for recentering
     iconButton: {
         backgroundColor: 'white',
-        padding: 12,
+        paddingVertical: 12,
+        paddingHorizontal: 20,
         flexDirection: 'row',
         alignItems: 'center',
         borderRadius: 30,
-        elevation: 5, // Shadow for Android
-        shadowColor: '#000', // Shadow for iOS
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.25,
+        elevation: 8,
+        shadowColor: '#000',
+        shadowOpacity: 0.2,
+        shadowRadius: 5,
     },
-
-    // 3. Main action button (Call to Action)
     postButton: {
-        backgroundColor: 'black', // iOS Blue
+        backgroundColor: 'black',
         flexDirection: 'row',
         alignItems: 'center',
-        paddingVertical: 12,
+        paddingVertical: 14,
         paddingHorizontal: 25,
         borderRadius: 30,
-        elevation: 5,
+        elevation: 8,
     },
     postText: {
         color: 'white',
@@ -209,14 +286,7 @@ const styles = StyleSheet.create({
     },
     RecenterButton: {
         color: 'black',
-        fontWeight: 'bold',
+        fontWeight: '600',
         marginLeft: 8,
-        fontSize: 16,
-    },
-    calloutContainer: {
-        width: 150,
-        height: 100,
-        borderRadius: 10,
-        overflow: 'hidden',
     },
 });
